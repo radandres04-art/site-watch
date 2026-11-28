@@ -52,7 +52,7 @@ def now_utc():
 
 def parse(value):
     try:
-        at = dt.datetime.fromisoformat(value) if value else None
+        at = dt.datetime.fromisoformat(value.replace('Z', '+00:00')) if value else None  # GitHub пишет время с Z
     except (TypeError, ValueError):
         return None
     return at if at is None or at.tzinfo else at.replace(tzinfo=dt.timezone.utc)
@@ -222,8 +222,8 @@ def wake(state, at, name, value):
         return False, False
     how = f'молчит {span(last, at)}' if last else 'давно молчит'
     text = (f'<b>⏰ {name}: запасной сторож проверяет сайт редко</b>\n'
-            f'Будильник с отдельного сервера {how}, поэтому проверки идут около 3 раз в сутки вместо раза в 10 минут. '
-            f'Если сайт упадёт, сообщение придёт с опозданием до полусуток.\n'
+            f'Будильник с британского сервера {how}, поэтому проверки идут около 3 раз в сутки вместо раза в 10 минут. '
+            f'Если сайт упадёт, сообщение придёт с опозданием до суток.\n'
             f'Разбор: скажи Claude «почини будильник запасного сторожа».')
     if not send(text, night(at)):
         return False, True

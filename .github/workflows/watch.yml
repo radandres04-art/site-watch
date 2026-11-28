@@ -1,4 +1,5 @@
 name: watch
+run-name: ${{ inputs.drill && 'проба' || 'watch' }}  # проба не считается будильником (шаг last wake)
 
 on:
   schedule:
@@ -42,8 +43,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          at=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 40 --json event,createdAt \
-               --jq '[.[] | select(.event != "schedule")][0].createdAt // "none"') || at=""
+          at=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 40 --json event,createdAt,displayTitle \
+               --jq '[.[] | select(.event != "schedule" and .displayTitle != "проба")][0].createdAt // "none"') \
+            || { echo "wake: список запусков не получен, будильник в этот раз не проверяю"; at=""; }
           echo "at=$at" >> "$GITHUB_OUTPUT"
       - name: check
         env:
