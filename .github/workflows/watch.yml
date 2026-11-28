@@ -48,7 +48,7 @@ jobs:
           WATCH_WAKE_AT: ${{ steps.wake.outputs.at }}
           WATCH_URL: ${{ secrets.WATCH_URL }}
           WATCH_NAME: ${{ secrets.WATCH_NAME }}
-          WATCH_MAIN: ${{ secrets.WATCH_MAIN }}
+          # WATCH_MAIN не передаём (28.11): тревоги идут в тот же бот, что у основного сторожа
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           WATCH_DRILL: ${{ inputs.drill && '1' || '' }}
