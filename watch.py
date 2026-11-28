@@ -166,11 +166,14 @@ def send(text, silent):
 
 def texts(name, main, host):
     name = html.escape(name)
-    where = f'в {html.escape(main)} тревоги нет' if main else 'основной сторож молчит'
+    # 28.11: без main тревоги идут в тот же чат, что у основного сторожа: отличаем с первой строки
+    tag = '' if main else ' (запасной сторож)'
+    where = (f'в {html.escape(main)} тревоги нет' if main
+             else 'выше нет такой же тревоги без слов «запасной сторож»')
     look = f'\nПроверь сам: открой {html.escape(host)} с телефона.' if host else ''
 
     def alert(reason, since, at, late, again=False):
-        lines = [f'<b>🔴 {name}: сайт {"снова " if again else ""}не открывается</b>',
+        lines = [f'<b>🔴 {name}: сайт {"снова " if again else ""}не открывается{tag}</b>',
                  f'Запасной сторож: {reason}. Длится {span(since, at)}.']
         if reason == SILENT:
             lines.append(f'Если {where}, скорее всего у сервера пропала сеть: оттуда сообщение не отправить.')
@@ -178,11 +181,11 @@ def texts(name, main, host):
         return text + (f'\n<i>Пришло с опозданием: сбой с {moment(since, at)}.</i>' if late else '')
 
     def remind(since, at):
-        return (f'<b>🔴 {name}: сайт всё ещё не открывается</b>\n'
+        return (f'<b>🔴 {name}: сайт всё ещё не открывается{tag}</b>\n'
                 f'Запасной сторож: длится {span(since, at)}, с {moment(since, at)}.')
 
     def green(since, at):
-        return (f'<b>🟢 {name}: сайт снова открывается</b>\n'
+        return (f'<b>🟢 {name}: сайт снова открывается{tag}</b>\n'
                 f'Запасной сторож: сбой длился {span(since, at)} ({moment(since, at)} – {moment(at, since)}).')
 
     def drill(ok, reason):
@@ -194,7 +197,7 @@ def texts(name, main, host):
             where = ('Запасной сторож живёт не на сервере сайта: если у сервера пропадёт сеть, '
                      'основной сторож замолчит, а запасной всё равно напишет сюда.')
         return (f'<b>🧪 Проба запасного сторожа: он работает</b>\n{state}\n{where}\n'
-                f'Настоящая тревога начнётся со слов «🔴 {name}: сайт не открывается».')
+                f'Настоящая тревога начнётся со слов «🔴 {name}: сайт не открывается{tag}».')
 
     return alert, remind, green, drill
 

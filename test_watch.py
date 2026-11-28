@@ -14,8 +14,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 
 
-def step(tmp, at, probe=None, tg_down=False, drill=False, url=None, expect=0, wake=None):
-    env = {'PATH': os.environ['PATH'], 'WATCH_NOW': at, 'WATCH_NAME': 'Проба', 'WATCH_MAIN': 'ГЛАВНЫЙ_БОТ',
+def step(tmp, at, probe=None, tg_down=False, drill=False, url=None, expect=0, wake=None, main='ГЛАВНЫЙ_БОТ'):
+    env = {'PATH': os.environ['PATH'], 'WATCH_NOW': at, 'WATCH_NAME': 'Проба', 'WATCH_MAIN': main,
            'WATCH_FAKE_TG': os.path.join(tmp, 'tg.jsonl'), 'WATCH_NO_PAUSE': '1'}
     if probe:
         env['WATCH_FAKE_PROBE'] = probe
@@ -248,6 +248,24 @@ def case_real_probe():
         check('адрес сайта в журнал не печатается', 'example.invalid' not in out and '127.0.0.1' not in out)
 
 
+def case_same_chat():
+    # боевой режим с 28.11: WATCH_MAIN пустой, тревоги в том же чате, что у основного сторожа
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T10:00:00+00:00', 'down', main='')
+        step(tmp, '2026-11-28T10:10:00+00:00', 'down', main='')
+        step(tmp, '2026-11-28T13:10:00+00:00', 'down', main='')
+        step(tmp, '2026-11-28T13:40:00+00:00', 'up', main='')
+        m = messages(tmp)
+        check('общий чат: тревога, напоминание и отбой с «(запасной сторож)» в первой строке', len(m) == 3
+              and all(x['text'].split('\n')[0].endswith('(запасной сторож)</b>') for x in m))
+        check('общий чат: подсказка, как отличить от основного', 'Если выше нет такой же тревоги без слов «запасной сторож»' in m[0]['text'])
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T10:00:00+00:00', 'up', drill=True, main='')
+        m = messages(tmp)
+        check('общий чат: проба обещает первую строку с «(запасной сторож)»', len(m) == 1
+              and '«🔴 Проба: сайт не открывается (запасной сторож)»' in m[0]['text'] and 'не в ' not in m[0]['text'])
+
+
 def case_wake():
     with tempfile.TemporaryDirectory() as tmp:
         step(tmp, '2026-11-28T12:07:00+00:00', 'up', wake='2026-11-28T12:03:00+00:00')
@@ -292,7 +310,7 @@ def case_wake():
         check('непонятное время будильника: молчит, запуск не красный', messages(tmp) == [])
 
 
-for case in (case_wake, case_outage, case_blip, case_telegram_down, case_alert_never_delivered, case_drill, case_flap,
+for case in (case_same_chat, case_wake, case_outage, case_blip, case_telegram_down, case_alert_never_delivered, case_drill, case_flap,
              case_green_lost_then_down_again, case_late_alert_then_reminder, case_half_broken_state, case_broken, case_state_garbage, case_keepalive, case_real_probe):
     case()
 print('ИТОГ:', 'всё прошло' if not failed else f'упало {len(failed)}: ' + '; '.join(failed))
