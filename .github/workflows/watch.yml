@@ -4,6 +4,10 @@ on:
   schedule:
     # раз в 10 минут, не в начале часа: там у GitHub очередь и запуски опаздывают сильнее
     - cron: '7,17,27,37,47,57 * * * *'
+  # 28.11: расписание GitHub на деле зовёт сторожа около 3 раз в сутки, поэтому раз в 10 минут его будит
+  # британский сервер meta-rust (не сервер сайта): пишет одну запись в ветку ping (/usr/local/bin/site-watch-ping)
+  push:
+    branches: [ping]
   workflow_dispatch:
     inputs:
       drill:
@@ -25,6 +29,8 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main  # запуск из ветки ping: код сторожа всё равно из main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: state
