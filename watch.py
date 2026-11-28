@@ -8,6 +8,9 @@
 - тревога после двух неудачных запусков подряд (запуски раз в 10 минут, в каждом три попытки);
 - пока сайт лежит, напоминание раз в 3 часа; когда поднялся, отбой с длительностью;
 - Telegram не принял сообщение: состояние сохраняется, запуск кончается ошибкой (GitHub пришлёт письмо).
+- будильник (28.11): раз в 10 минут сторожа зовёт отдельный сервер, расписание GitHub зовёт его около 3 раз
+  в сутки. Запуск по расписанию получает WATCH_WAKE_AT (когда будильник звал последний раз, "none": давно)
+  и, если будильник молчит дольше часа, пишет об этом раз в сутки; заработал снова: одно тихое сообщение.
 
 Память между запусками: state.json (ветка state). Файл меняется только при событии.
 Настройки из окружения: WATCH_URL, WATCH_NAME, WATCH_MAIN, TG_TOKEN, TG_CHAT. Секреты и адрес сайта в журнал не пишутся.
@@ -30,6 +33,8 @@ TIMEOUT = 20                       # секунд на ответ сайта
 REMIND = dt.timedelta(hours=3)     # как часто напоминать, пока сайт лежит
 FLAP = dt.timedelta(hours=1)       # упал снова в течение часа после отбоя: ночью без звука
 KEEPALIVE = dt.timedelta(days=7)   # раз в неделю запись в ветку state
+WAKE_LATE = dt.timedelta(hours=1)  # будильник молчит дольше: сторож проверяет сайт редко
+WAKE_REPEAT = dt.timedelta(hours=24)  # напоминание о молчащем будильнике
 MSK = dt.timezone(dt.timedelta(hours=3))
 
 SILENT = 'сайт не отвечает'  # только при этой причине уместна подсказка про пропавшую сеть
@@ -192,6 +197,41 @@ def texts(name, main, host):
     return alert, remind, green, drill
 
 
+def wake(state, at, name, value):
+    """Будильник молчит? Только в запусках по расписанию (value непустой). Возвращает (сохранить, Telegram подвёл)."""
+    if not value:
+        return False, False
+    last = None if value == 'none' else parse(value)
+    if value != 'none' and last is None:
+        print('wake: непонятное время будильника')
+        return False, False
+    name = html.escape(name)
+    warned = parse(state.get('wake_warned'))
+    if last is not None and at - last < WAKE_LATE:
+        if not warned:
+            return False, False
+        since = parse(state.get('wake_silent_since')) or warned
+        text = (f'<b>⏰ {name}: будильник запасного сторожа снова работает</b>\n'
+                f'Сайт снова проверяется раз в 10 минут. Будильник молчал около {span(since, last)}.')
+        if not send(text, True):
+            return False, True
+        state.pop('wake_warned', None)
+        state.pop('wake_silent_since', None)
+        return True, False
+    if warned and at - warned < WAKE_REPEAT:
+        return False, False
+    how = f'молчит {span(last, at)}' if last else 'давно молчит'
+    text = (f'<b>⏰ {name}: запасной сторож проверяет сайт редко</b>\n'
+            f'Будильник с отдельного сервера {how}, поэтому проверки идут около 3 раз в сутки вместо раза в 10 минут. '
+            f'Если сайт упадёт, сообщение придёт с опозданием до полусуток.\n'
+            f'Разбор: скажи Claude «почини будильник запасного сторожа».')
+    if not send(text, night(at)):
+        return False, True
+    state['wake_warned'] = at.isoformat()
+    state.setdefault('wake_silent_since', (last or at).isoformat())
+    return True, False
+
+
 def run(state, at, url, name, main):
     """Меняет state. Возвращает (надо сохранить, Telegram подвёл)."""
     host = urllib.parse.urlparse(url).hostname or ''
@@ -280,7 +320,10 @@ def main():
             state = {}
         if not isinstance(state, dict):
             state = {}
-        changed, failed = run(state, now_utc(), url, name, main_bot)
+        at = now_utc()
+        changed, failed = run(state, at, url, name, main_bot)
+        wake_changed, wake_failed = wake(state, at, name, os.environ.get('WATCH_WAKE_AT', ''))
+        changed, failed = changed or wake_changed, failed or wake_failed
     except Config as error:
         print('настройки:', error)
         return 1

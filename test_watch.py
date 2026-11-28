@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 
 
-def step(tmp, at, probe=None, tg_down=False, drill=False, url=None, expect=0):
+def step(tmp, at, probe=None, tg_down=False, drill=False, url=None, expect=0, wake=None):
     env = {'PATH': os.environ['PATH'], 'WATCH_NOW': at, 'WATCH_NAME': 'Проба', 'WATCH_MAIN': 'ГЛАВНЫЙ_БОТ',
            'WATCH_FAKE_TG': os.path.join(tmp, 'tg.jsonl'), 'WATCH_NO_PAUSE': '1'}
     if probe:
@@ -25,6 +25,8 @@ def step(tmp, at, probe=None, tg_down=False, drill=False, url=None, expect=0):
         env['WATCH_FAKE_TG_DOWN'] = '1'
     if drill:
         env['WATCH_DRILL'] = '1'
+    if wake:
+        env['WATCH_WAKE_AT'] = wake
     result = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'watch.py'), os.path.join(tmp, 'state.json')],
                             env=env, capture_output=True, text=True)
     assert result.returncode == expect, (result.returncode, result.stdout + result.stderr)
@@ -246,7 +248,51 @@ def case_real_probe():
         check('адрес сайта в журнал не печатается', 'example.invalid' not in out and '127.0.0.1' not in out)
 
 
-for case in (case_outage, case_blip, case_telegram_down, case_alert_never_delivered, case_drill, case_flap,
+def case_wake():
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T12:07:00+00:00', 'up', wake='2026-11-28T12:03:00+00:00')
+        check('будильник звал 4 минуты назад: тихо', messages(tmp) == [])
+        step(tmp, '2026-11-28T12:07:00+00:00', 'up')
+        check('запуск от будильника (без WATCH_WAKE_AT): про будильник молчит', messages(tmp) == [])
+        step(tmp, '2026-11-28T15:07:00+00:00', 'up', wake='2026-11-28T12:53:00+00:00')
+        m = messages(tmp)
+        check('будильник молчит больше часа: одно сообщение', len(m) == 1
+              and m[0]['text'].startswith('<b>⏰ Проба: запасной сторож проверяет сайт редко</b>')
+              and 'молчит 2 ч 14 мин' in m[0]['text'] and 'почини будильник запасного сторожа' in m[0]['text'])
+        check('днём со звуком', m[0]['silent'] is False)
+        step(tmp, '2026-11-28T23:07:00+00:00', 'up', wake='2026-11-28T12:53:00+00:00')
+        check('меньше суток после сообщения: молчит', len(messages(tmp)) == 1)
+        step(tmp, '2026-11-29T15:20:00+00:00', 'up', wake='2026-11-28T12:53:00+00:00')
+        check('через сутки: ещё одно', len(messages(tmp)) == 2)
+        step(tmp, '2026-11-29T18:07:00+00:00', 'up', wake='2026-11-29T18:03:00+00:00')
+        m = messages(tmp)
+        check('будильник заработал: тихое «снова работает» с длительностью', len(m) == 3 and m[2]['silent'] is True
+              and 'снова работает' in m[2]['text'] and 'молчал около 29 ч 10 мин' in m[2]['text'])
+        check('после этого память о будильнике забыта', not {'wake_warned', 'wake_silent_since'} & set(state(tmp)))
+        step(tmp, '2026-11-29T21:07:00+00:00', 'up', wake='2026-11-29T21:03:00+00:00')
+        check('дальше тихо', len(messages(tmp)) == 3)
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T20:07:00+00:00', 'up', wake='none')
+        m = messages(tmp)
+        check('будильника не видно вовсе: «давно молчит», ночью без звука', len(m) == 1
+              and 'давно молчит' in m[0]['text'] and m[0]['silent'] is True)
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T15:07:00+00:00', 'up', wake='2026-11-28T10:00:00+00:00', tg_down=True, expect=1)
+        check('Telegram не принял: запуск красный, повтор в следующий раз', 'wake_warned' not in (state(tmp) if os.path.exists(os.path.join(tmp, 'state.json')) else {}))
+        step(tmp, '2026-11-28T15:17:00+00:00', 'up', wake='2026-11-28T10:00:00+00:00')
+        check('со второго раза дошло', len(messages(tmp)) == 1)
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T15:07:00+00:00', 'down', wake='2026-11-28T10:00:00+00:00')
+        step(tmp, '2026-11-28T15:17:00+00:00', 'down', wake='2026-11-28T10:00:00+00:00')
+        m = messages(tmp)
+        check('сайт лежит и будильник молчит: оба сообщения, каждое по разу', len(m) == 2
+              and sorted(x['text'][3] for x in m) == sorted(['🔴', '⏰']))
+    with tempfile.TemporaryDirectory() as tmp:
+        step(tmp, '2026-11-28T15:07:00+00:00', 'up', wake='мусор')
+        check('непонятное время будильника: молчит, запуск не красный', messages(tmp) == [])
+
+
+for case in (case_wake, case_outage, case_blip, case_telegram_down, case_alert_never_delivered, case_drill, case_flap,
              case_green_lost_then_down_again, case_late_alert_then_reminder, case_half_broken_state, case_broken, case_state_garbage, case_keepalive, case_real_probe):
     case()
 print('ИТОГ:', 'всё прошло' if not failed else f'упало {len(failed)}: ' + '; '.join(failed))

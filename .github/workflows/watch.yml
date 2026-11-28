@@ -35,8 +35,19 @@ jobs:
         with:
           ref: state
           path: state
+      - name: last wake
+        # только в запуске по расписанию: когда будильник (любой запуск не по расписанию) звал сторожа последний раз
+        id: wake
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          at=$(gh run list -R "$GITHUB_REPOSITORY" -w watch.yml -L 40 --json event,createdAt \
+               --jq '[.[] | select(.event != "schedule")][0].createdAt // "none"') || at=""
+          echo "at=$at" >> "$GITHUB_OUTPUT"
       - name: check
         env:
+          WATCH_WAKE_AT: ${{ steps.wake.outputs.at }}
           WATCH_URL: ${{ secrets.WATCH_URL }}
           WATCH_NAME: ${{ secrets.WATCH_NAME }}
           WATCH_MAIN: ${{ secrets.WATCH_MAIN }}
