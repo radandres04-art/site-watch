@@ -50,11 +50,9 @@ jobs:
             git push -q origin HEAD:state
           fi
       - name: keep schedule on
-        # GitHub выключает расписание в папке без движения 60 дней. Раз в неделю включаем его заново.
+        # GitHub выключает расписание в папке без движения 60 дней. Включаем его заново при каждом запуске
+        # по расписанию (около 3 раз в сутки; 28.11: раньше ждали понедельник 12:00, а туда запуск почти не попадал).
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$(date -u +%u%H)" = "112" ]; then
-            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable" --silent || true
-          fi
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/watch.yml/enable" --silent || true
